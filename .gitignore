@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.ruff_cache/
+.venv/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+
+# scratch output from local runs and claude plugin eval
+.scratch/
+results/

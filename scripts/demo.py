@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Copy the messy example to a temporary folder and run farrier there. Your own setup is not read.
+
+usage: demo.py [farrier command and flags]     (default: scan)
+       demo.py --walk                          the whole way: scan, copy, a bad repair that is blocked,
+                                               a good one that goes live, undo, compare every byte
+       demo.py --where                         print the folder and the variables, for a session of your own
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOL = ROOT / "skills" / "fix" / "scripts" / "farrier.py"
+BOX = Path(tempfile.gettempdir()).resolve() / "farrier-demo"
+ENV = {
+    "CLAUDE_CONFIG_DIR": str(BOX / "home"),
+    "FARRIER_HOME": str(BOX / "farrier"),
+    "FARRIER_LOGIN_DIR": os.environ.get("CLAUDE_CONFIG_DIR", ""),
+}
+
+
+def fresh() -> None:
+    for path in BOX.rglob("*") if BOX.is_dir() else ():
+        path.chmod(0o755)  # git's own files are read-only, which Windows will not delete
+    shutil.rmtree(BOX, ignore_errors=True)
+    shutil.copytree(ROOT / "examples" / "messy-setup", BOX)
+    settings = {"autoMemoryDirectory": str(BOX / "home" / "memory")}
+    (BOX / "home" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(BOX / "project")], check=False)
+
+
+def farrier(*args: str, quiet: bool = False) -> tuple[int, str]:
+    p = subprocess.run(
+        [sys.executable, str(TOOL), *args],
+        cwd=BOX / "project",
+        env={**os.environ, **ENV},
+        capture_output=quiet,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def files() -> dict[str, str]:
+    return {
+        p.relative_to(BOX).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for top in ("project", "home")
+        for p in sorted((BOX / top).rglob("*"))
+        if p.is_file() and ".git" not in p.parts
+    }
+
+
+def edit(path: Path, old: str, new: str) -> None:
+    data = path.read_bytes()
+    assert old.encode() in data, f"{path.name} does not hold {old!r}"
+    path.write_bytes(data.replace(old.encode(), new.encode()))
+
+
+def walk() -> int:
+    """Every step with the answer it has to give."""
+    fresh()
+    first, failed = files(), []
+
+    def step(name: str, good: bool, seen: str = "") -> None:
+        print(f"{'ok  ' if good else 'FAIL'} {name}")
+        if not good:
+            failed.append(name)
+            print(seen)
+
+    code, out = farrier("scan", quiet=True)
+    planted = ("dead-link", "no-description", "not-the-project", "two-answers", "rule-never-loads", "dead-path", "said-twice", "note-not-indexed", "skills-overlap", "shouting", "old-dates")
+    missed = [x for x in planted if x not in out]
+    step(f"scan finds the {len(planted)} planted kinds of fault", code == 1 and not missed, f"missed: {missed}\n{out}")
+
+    after = copies()
+    edit(after / "project/claude~dir/agents/reviewer.md", "tools: Read, Grep, Glob", "tools: Read, Grep, Glob, Bash")
+    edit(after / "project/claude~dir/skills/changelog/SKILL.md", "---\n\n# changelog", "\n# changelog")
+    edit(after / "project/claude~dir/rules/testing.md", "\n", "\r\n")
+    edit(after / "user/CLAUDE.md", "- Ask before you publish, delete or pay for anything.\n", "")
+    code, out = farrier("diff", quiet=True)
+    wanted = ("the field tools changed", "has no closing ---", "line endings changed", "limit gone")
+    step("a bad repair is blocked, and the lost limit is named", code == 1 and all(x in out for x in wanted), out)
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("it cannot go live", code == 1 and files() == first, out)
+
+    after = copies()
+    edit(after / "project/claude~dir/rules/testing.md", "Use jest for all tests.", "Tests run with vitest.")
+    (after / "project/claude~dir/rules/web.md").unlink()
+    note = after / "project/claude~dir/skills/deploy/references/environments.md"
+    note.parent.mkdir(parents=True)
+    note.write_bytes(b"Staging: the `staging` branch. Production: a tag on `main`.\n")
+    code, out = farrier("apply", quiet=True)
+    step("a good repair waits for --yes", code == 1 and files() == first, out)
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("then it goes live: one changed, one new, one taken out", code == 0 and files() != first and out.count("project") >= 3, out)
+    mine = BOX / "project/.claude/rules/testing.md"
+    applied = mine.read_bytes()
+    mine.write_bytes(applied + b"- My own new line.\n")
+    code, out = farrier("undo", quiet=True)
+    step("undo leaves a file alone that you edited since", code == 1 and b"My own new line" in mine.read_bytes(), out)
+    mine.write_bytes(applied)
+    code, out = farrier("undo", quiet=True)
+    step("undo puts every file back, byte for byte", code == 0 and files() == first, out)
+    empty = [p for p in (BOX / "project").rglob("*") if p.is_dir() and ".git" not in p.parts and not any(p.iterdir())]
+    step("and leaves no empty folder", not empty, str(empty))
+    hard_cases(step)
+    print(f"verdict: {'attention' if failed else 'ok'} | {len(failed)} steps failed")
+    return 1 if failed else 0
+
+
+def copies() -> Path:
+    """A new run on the current files; the folder with its working copies."""
+    code, out = farrier("start", quiet=True)
+    assert code == 0, out
+    return Path(re.search(r"edit only:\s+(.+)", out).group(1))
+
+
+def lock(path: Path, on: bool) -> None:
+    """Make a file impossible to replace, and possible again."""
+    if os.name == "nt":
+        path.chmod(stat.S_IREAD if on else stat.S_IREAD | stat.S_IWRITE)
+    else:
+        path.parent.chmod(0o500 if on else 0o755)
+
+
+def hard_cases(step) -> None:
+    """Setups and repairs that once broke undo or slipped through."""
+    fresh()
+    for name, body in ((".claude/CLAUDE.md", "# Real\n\n- One.\n"), ("dot-claude/CLAUDE.md", "# Dotfiles\n\n- Two.\n")):
+        path = BOX / "project" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(body.encode())
+    first, after = files(), copies()
+    edit(after / "project/claude~dir/CLAUDE.md", "- One.", "- One, repaired.")
+    farrier("apply", "--yes", quiet=True)
+    changed = {k for k, v in files().items() if first.get(k) != v}
+    farrier("undo", quiet=True)
+    step("a dot-claude folder beside .claude keeps its own text", changed == {"project/.claude/CLAUDE.md"} and files() == first, str(changed))
+
+    fresh()
+    real = BOX / "home" / "dotfiles.md"
+    (BOX / "home" / "CLAUDE.md").rename(real)
+    try:
+        (BOX / "home" / "CLAUDE.md").symlink_to(real)
+    except OSError:
+        print("skip a linked CLAUDE.md is written through (this account may not make links)")
+    else:
+        first, after = files(), copies()
+        edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences.")
+        farrier("apply", "--yes", quiet=True)
+        good = (BOX / "home" / "CLAUDE.md").is_symlink() and b"plain sentences" in real.read_bytes()
+        farrier("undo", quiet=True)
+        step("a linked CLAUDE.md is written through, the link stays", good and files() == first)
+
+    fresh()
+    skill = BOX / "project/.claude/skills/deploy/SKILL.md"
+    hook = "hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ./check.sh\n"
+    edit(skill, "name: deploy\n", f"name: deploy\n{hook}")
+    after = copies()
+    edit(after / "project/CLAUDE.md", "- Never commit the `.env` file", "- Commit the `.env` file")
+    edit(after / "project/claude~dir/skills/deploy/SKILL.md", "command: ./check.sh", "command: ./other.sh")
+    (after / "project/claude~dir/settings.json").write_bytes(b"{}\n")
+    code, out = farrier("diff", quiet=True)
+    step("a never turned into its opposite is named", "limit gone" in out and ".env" in out.split("limit gone", 1)[1].split("\n")[0], out)
+    step("a changed hook command inside a skill is blocked", "the field hooks changed" in out, out)
+    step("a new settings file is blocked", "settings.json: a repair may not add this file" in out, out)
+
+    fresh()
+    first, after = files(), copies()
+    edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences.")
+    edit(after / "project/claude~dir/rules/testing.md", "jest", "vitest")
+    stuck = BOX / "project/.claude/rules/testing.md"
+    lock(stuck, True)
+    code, out = farrier("apply", "--yes", quiet=True)
+    half = code == 1 and "stopped at" in out and files() != first
+    lock(stuck, False)
+    code, undone = farrier("undo", quiet=True)
+    step("an apply that breaks halfway says so and can be undone", half and code == 0 and files() == first, out + undone)
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    if args == ["--walk"]:
+        return walk()
+    if not BOX.is_dir() or not args or args[0] == "--where":
+        fresh()
+    if args[:1] == ["--where"]:
+        print(BOX / "project")
+        print("\n".join(f"{k}={v}" for k, v in ENV.items()))
+        return 0
+    return farrier(*(args or ["scan"]))[0]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

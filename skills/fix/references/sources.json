@@ -1,0 +1,179 @@
+{
+  "about": "Where the checklist and the limits in scan.py come from. `expect` holds short phrases that scripts/check_sources.py looks for on the live page: when one is gone, the page changed and the rules that cite it need a look. The authors are cited, they did not review or endorse this plugin.",
+  "sources": [
+    {
+      "id": "docs-memory",
+      "title": "How Claude remembers your project",
+      "author": "Claude Code docs",
+      "url": "https://code.claude.com/docs/en/memory",
+      "published": "living page",
+      "checked": "2026-12-29",
+      "used_for": [
+        "1",
+        "2",
+        "8",
+        "memory",
+        "limit: 200 lines",
+        "limit: 25KB"
+      ],
+      "expect": [
+        "Claude may pick one arbitrarily",
+        "target under 200 lines per CLAUDE.md file",
+        "first 200 lines or 25KB",
+        "keep one line per entry",
+        "files and auto memory as context"
+      ]
+    },
+    {
+      "id": "docs-skills",
+      "title": "Extend Claude with skills",
+      "author": "Claude Code docs",
+      "url": "https://code.claude.com/docs/en/skills",
+      "published": "living page",
+      "checked": "2026-12-29",
+      "used_for": [
+        "skills",
+        "limit: 1,536 characters"
+      ],
+      "expect": [
+        "Put the key use case first",
+        "1,536 characters",
+        "run each one in a fresh session"
+      ]
+    },
+    {
+      "id": "docs-best-practices",
+      "title": "Best practices for Claude Code",
+      "author": "Claude Code docs",
+      "url": "https://code.claude.com/docs/en/best-practices",
+      "published": "living page",
+      "checked": "2026-12-29",
+      "used_for": [
+        "3",
+        "5"
+      ],
+      "expect": [
+        "piling on emphasis mostly makes Claude over-apply"
+      ]
+    },
+    {
+      "id": "anthropic-prompt-audit",
+      "title": "Prompt audit guide (claude-api skill)",
+      "author": "Anthropic",
+      "url": "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/prompt-audit.md",
+      "published": "living page",
+      "checked": "2026-12-29",
+      "used_for": [
+        "4",
+        "5"
+      ],
+      "expect": [
+        "State the current rule; drop the archaeology"
+      ]
+    },
+    {
+      "id": "hallie-best-practices",
+      "title": "Rethinking Claude Code best practices",
+      "author": "Lydia Hallie",
+      "url": "https://claude.dev/blog/rethinking-claude-code-best-practices/",
+      "published": "2026-12-16",
+      "checked": "2026-12-29",
+      "used_for": [
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "second reader"
+      ],
+      "expect": [
+        "cannot see from your code",
+        "Claude applies those too widely",
+        "can pick the steps if it knows the goal",
+        "it should be a deny rule, a hook",
+        "A fresh agent finds the problems"
+      ]
+    },
+    {
+      "id": "martin-harnesses",
+      "title": "Unhobbling agent harnesses",
+      "author": "Lance Martin",
+      "url": "https://claude.dev/blog/unhobbling-agent-harnesses/",
+      "published": "2026-12-08",
+      "checked": "2026-12-29",
+      "used_for": [
+        "test before and after"
+      ],
+      "expect": [
+        "run evals before and after applying"
+      ]
+    },
+    {
+      "id": "osmani-audit",
+      "title": "Audit your agent files",
+      "author": "Addy Osmani",
+      "url": "https://addyosmani.com/blog/audit-your-agent-files/",
+      "published": "2026-08-27",
+      "checked": "2026-12-29",
+      "used_for": [
+        "3",
+        "7",
+        "what stays",
+        "memory",
+        "keep a way back"
+      ],
+      "expect": [
+        "ask each instruction to earn its place",
+        "in a test, hook, or permission",
+        "auto-memory can hold stale preferences",
+        "value can expire, so archive first"
+      ]
+    },
+    {
+      "id": "osmani-lunt-wang-review",
+      "title": "Solving code review at Anthropic",
+      "author": "Addy Osmani, Morgan Westlee Lunt, Qing Wang",
+      "url": "https://claude.dev/blog/solving-code-review-at-anthropic/",
+      "published": "2026-10-15",
+      "checked": "2026-12-29",
+      "used_for": [
+        "second reader"
+      ],
+      "expect": [
+        "a subagent reviews the diff with fresh context"
+      ]
+    },
+    {
+      "id": "schmid-context",
+      "title": "Context engineering for Gemini 4 Neon",
+      "author": "Philipp Schmid",
+      "url": "https://www.philschmid.de/gemini-4-neon-context-engineering",
+      "published": "2026-11-25",
+      "checked": "2026-12-29",
+      "used_for": [
+        "2",
+        "8",
+        "what stays"
+      ],
+      "expect": [
+        "started to contradict each other",
+        "gotchas the model cannot infer from code",
+        "I moved domain workflows"
+      ]
+    },
+    {
+      "id": "lopopolo-harness",
+      "title": "Harness engineering",
+      "author": "Ryan Lopopolo",
+      "url": "https://openai.com/index/harness-engineering/",
+      "published": "2026-02-11",
+      "checked": "2026-12-29",
+      "used_for": [
+        "1"
+      ],
+      "expect": [
+        "the knowledge base is up to date"
+      ]
+    }
+  ]
+}

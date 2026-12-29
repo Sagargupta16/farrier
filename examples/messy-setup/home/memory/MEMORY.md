@@ -1,0 +1,2 @@
+- [Money rule](money-rule.md) - amounts are whole cents
+- [Old staging host](staging-host.md) - where staging runs

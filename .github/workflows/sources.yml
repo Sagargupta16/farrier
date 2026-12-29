@@ -1,0 +1,57 @@
+name: Check sources
+
+# Do the pages behind the checklist still say what is cited? Opens a pull request when one changed.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Read every page
+        # Exit code 1 means a page changed. The pull request below reports it, so the job goes on.
+        run: |
+          python scripts/check_sources.py --write | tee result.txt || true
+          { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the pull request when the list changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: chore/sources
+        run: |
+          if git diff --quiet -- skills/fix/references/sources.json; then
+            echo "nothing changed"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add skills/fix/references/sources.json
+          git commit -m "chore: record the weekly source check"
+          git push --force origin "$BRANCH:$BRANCH"
+          {
+            echo "The weekly check of the pages behind the checklist."
+            echo
+            echo '```'
+            cat result.txt
+            echo '```'
+            echo
+            echo "A source with \`gone\` phrases changed: read the page, then correct the checklist rule and the limit in \`scan.py\` that cite it, or drop the source."
+          } > body.md
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" = "0" ]; then
+            gh pr create --base main --head "$BRANCH" --title "chore: record the weekly source check" --body-file body.md
+          else
+            gh pr edit "$BRANCH" --body-file body.md
+          fi
