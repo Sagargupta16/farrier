@@ -15,12 +15,15 @@ concurrency:
 jobs:
   demo:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.9", "3.14"]
-        exclude:
-          - os: macos-latest
-            python: "3.9"
+        include:
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: windows-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.14" }
+          # The oldest one that is promised: macOS comes with 3.9. The newest Ubuntu image has none.
+          - { os: windows-latest, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.9" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

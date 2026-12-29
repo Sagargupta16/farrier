@@ -117,6 +117,7 @@ def walk() -> int:
     empty = [p for p in (BOX / "project").rglob("*") if p.is_dir() and ".git" not in p.parts and not any(p.iterdir())]
     step("and leaves no empty folder", not empty, str(empty))
     hard_cases(step)
+    test_code(step)
     print(f"verdict: {'attention' if failed else 'ok'} | {len(failed)} steps failed")
     return 1 if failed else 0
 
@@ -173,9 +174,11 @@ def hard_cases(step) -> None:
     edit(after / "project/CLAUDE.md", "- Never commit the `.env` file", "- Commit the `.env` file")
     edit(after / "project/claude~dir/skills/deploy/SKILL.md", "command: ./check.sh", "command: ./other.sh")
     (after / "project/claude~dir/settings.json").write_bytes(b"{}\n")
+    (after / "memory/money-rule.md").unlink()
     code, out = farrier("diff", quiet=True)
     step("a never turned into its opposite is named", "limit gone" in out and ".env" in out.split("limit gone", 1)[1].split("\n")[0], out)
     step("a changed hook command inside a skill is blocked", "the field hooks changed" in out, out)
+    step("a removed note that the index still names is blocked", "links to money-rule.md, which this run removes" in out, out)
     step("a new settings file is blocked", "settings.json: a repair may not add this file" in out, out)
 
     fresh()
@@ -189,6 +192,98 @@ def hard_cases(step) -> None:
     lock(stuck, False)
     code, undone = farrier("undo", quiet=True)
     step("an apply that breaks halfway says so and can be undone", half and code == 0 and files() == first, out + undone)
+
+    fresh()
+    after = copies()
+    run = after.parent
+    edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences. See [a page](https://example.com/a?b=1).")
+    edit(run / "before/user/CLAUDE.md", "Short sentences.", "Something else.")
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("an original that was edited in before/ stops the run", code == 1 and "its original in before/ was edited" in out, out)
+    edit(run / "before/user/CLAUDE.md", "Something else.", "Short sentences.")
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("a link to a web page is no fault", code == 0, out)
+    record = run / "applied.json"
+    kept = record.read_bytes()
+    record.write_bytes(b"")
+    code, out = farrier("undo", quiet=True)
+    step("undo with a lost record does not claim success", code == 1 and "nothing put back" in out, out)
+    record.write_bytes(kept)
+    code, out = farrier("undo", quiet=True)
+    step("and works again once the record is back", code == 0 and files() == first, out)
+
+    fresh()
+    first, after = files(), copies()
+    edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences.")
+    edit(after / "project/claude~dir/rules/testing.md", "jest", "vitest")
+    farrier("apply", "--yes", quiet=True)
+    lock(stuck, True)
+    code, out = farrier("undo", quiet=True)
+    named = code == 1 and "could not be written" in out and "1 file put back" in out
+    lock(stuck, False)
+    code, again = farrier("undo", quiet=True)
+    step("undo goes on past a locked file, names it, and finishes later", named and code == 0 and files() == first, out + again)
+
+    if os.name == "nt":
+        return  # rights of this kind exist on macOS and Linux only
+    fresh()
+    note = BOX / "home/memory/port-clash.md"
+    note.chmod(0o600)
+    ENV["FARRIER_HOME"] = str(BOX / "shared")
+    (BOX / "shared").mkdir(mode=0o755)
+    after = copies()
+    (after / "memory/port-clash.md").unlink()
+    farrier("apply", "--yes", quiet=True)
+    gone = not note.exists()
+    farrier("undo", quiet=True)
+    step("a removed file comes back with its rights", gone and stat.S_IMODE(note.stat().st_mode) == 0o600)
+    step("a folder of yours keeps its rights", stat.S_IMODE((BOX / "shared").stat().st_mode) == 0o755)
+    ENV["FARRIER_HOME"] = str(BOX / "farrier")
+
+
+def test_code(step) -> None:
+    """The part that measures, without starting a session."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(TOOL.parent))
+    import prove
+
+    fresh()
+    after = copies()
+    fence = "`" * 3
+    edit(
+        after / "project/claude~dir/skills/deploy/SKILL.md",
+        "1. Read",
+        f"Now: !`date`\n\n- {fence}!\n  date\n  {fence}\n\n1. Read",
+    )
+    (after / "project/claude~dir/settings.json").write_bytes(b"{}\n")
+    box = prove.sandbox(after.parent, "after")
+    seen = "".join(p.read_text(encoding="utf-8") for p in box.rglob("*.md"))
+    step("no command in a skill can run in a test session", "!`" not in seen and f"{fence}!" not in seen and "date" in seen)
+    step("no settings file reaches a test session", not (box / "project/.claude/settings.json").exists())
+
+    wrong = [
+        {"id": "a", "kind": "rule", "prompt": "x", "must": "pnpm"},
+        {"id": "b", "kind": "rule", "prompt": "x", "must": [404]},
+        {"id": "b", "kind": "skill", "prompt": "x", "expect": []},
+        "c",
+    ]
+    found = prove.bad_cases(wrong)
+    step("cases that would be scored wrongly are refused", len(found) == 4, str(found))
+
+    case = {"id": "a", "kind": "rule", "prompt": "x", "must": ["y"]}
+    rows = [
+        {"side": side, "id": "a", "ok": ok, "tokens": 0, "cost": 0, "error": "" if ok else "HTTP 500"}
+        for side, ok in (("before", None), ("after", True))
+    ]
+    word = prove.table({"cases": [case], "rows": rows, "seconds": 1})[1]
+    step("one side without answers is no result", word == "blocked", word)
+
+    record = {"type": "assistant", "message": {"content": [{"type": "text", "text": "one\u2028two"}]}}
+    limit = {"type": "result", "is_error": True, "result": "usage limit reached"}
+    lines = [json.dumps(x, ensure_ascii=False) for x in (record, limit)]
+    whole, stopped = prove.read_stream(lines[0]), prove.read_stream("\n".join(lines))
+    step("a reply with an unusual line break is read whole", whole["reply"] == "one\u2028two")
+    step("a usage limit is an error, not an answer", stopped["error"] == "usage limit reached")
 
 
 def main() -> int:

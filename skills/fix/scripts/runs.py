@@ -104,8 +104,9 @@ def pick(name: str | None, live: bool = False) -> Path | None:
 def new_run() -> Path:
     """An empty run folder that only its owner can read: it will hold prompts and notes."""
     root = home() / "runs"
-    root.mkdir(parents=True, exist_ok=True)
-    home().chmod(0o700)
+    if not home().exists():
+        home().mkdir(parents=True, mode=0o700)
+    root.mkdir(exist_ok=True)
     stamp, n = dt.datetime.now().strftime("%Y%m%d-%H%M%S"), 1
     while True:
         run = root / (stamp if n == 1 else f"{stamp}-{n}")
@@ -230,14 +231,42 @@ def faults(run: Path) -> list[tuple[str, str]]:
                 out.append((c["name"], "a repair may not add this file: settings, hooks and scripts are the owner's"))
             if live.exists() or live.is_symlink():
                 out.append((c["name"], "would replace a live file this run never copied"))
+        elif digest(c["old"]) != c["sha256"]:
+            out.append((c["name"], "its original in before/ was edited, so undo could not restore it: start a new run"))
         elif not live.is_file() or digest(live.read_bytes()) != c["sha256"]:
             out.append((c["name"], "the live file changed after the run started: start a new run"))
         if c["how"] != "removed":
-            out += [(c["name"], why) for why in wrong_text(c, added, removed)]
+            out += [(c["name"], why) for why in wrong_text(c, added)]
+    if removed:
+        for name, at, body in left_over(run):
+            for target in re.findall(r"\]\(([^)\s#]+)", body):
+                if place(at, target) in removed:
+                    out.append((name, f"links to {target}, which this run removes"))
     return out
 
 
-def wrong_text(c: dict, added: set[Path], removed: set[Path]) -> list[str]:
+def place(at: Path, target: str) -> Path | None:
+    """The file a relative link in `at` leads to, or None for a web address and the like."""
+    if re.match(r"^(?:[a-z][\w+.-]*:|//)", target, re.I):
+        return None
+    try:
+        return (at.parent / target).resolve()
+    except (OSError, ValueError):
+        return None
+
+
+def left_over(run: Path):
+    """(name, live place, text) of every file as it would be after apply, the unchanged ones too."""
+    manifest = load(run)
+    places = {f["name"]: f["at"] for f in manifest["files"]}
+    for path in sorted((run / "after").rglob("*")):
+        if path.is_file():
+            name = path.relative_to(run / "after").as_posix()
+            area, rel = unstaged(name)
+            yield name, Path(places.get(name) or Path(manifest["roots"].get(area, ".")) / rel), read(path)
+
+
+def wrong_text(c: dict, added: set[Path]) -> list[str]:
     """Faults in the text of one changed or new file."""
     old, new, at, out = c["old"], c["new"], Path(c["at"]), []
     if c["how"] == "changed":
@@ -258,11 +287,8 @@ def wrong_text(c: dict, added: set[Path], removed: set[Path]) -> list[str]:
     item = Item("skill-file" if c["kind"] == "new" else c["kind"], c["area"], at, c["rel"])
     dead_before = {f.target for f in links(item, text(old))}
     for f in links(item, text(new)):
-        if f.target not in dead_before and (at.parent / f.target).resolve() not in added:
+        if f.target not in dead_before and place(at, f.target) not in added:
             out.append(f"line {f.line} {f.what}")
-    for target in re.findall(r"\]\(([^)\s#]+)", text(new)):
-        if (at.parent / target).resolve() in removed:
-            out.append(f"links to {target}, which this run removes")
     return out
 
 
@@ -324,36 +350,54 @@ def apply(run: Path) -> tuple[list[dict], str]:
     return done, ""
 
 
-def undo(run: Path, force: bool = False) -> tuple[list[str], list[str]]:
-    """(files put back, files left alone because someone edited them after apply).
-    With force those are put back too, and the edited version is kept in overwritten/."""
+def undo(run: Path, force: bool = False) -> tuple[list[str], list[tuple[str, str]]]:
+    """(files put back, files left with the reason). A file someone edited after apply is left alone;
+    with force it is put back too, and the edited version is kept in overwritten/."""
     applied = load(run, "applied.json")
+    if not isinstance(applied.get("files"), list):
+        raise ValueError(f"{run / 'applied.json'} is not readable; the originals are in {run / 'before'}")
     back, left = [], []
-    for f in reversed(applied.get("files", [])):
-        live = Path(f["live"])
-        now = digest(live.read_bytes()) if live.is_file() else ""
-        if now == f["was"]:  # apply stopped before this one, or it is back already
-            back.append(f["name"])
-            continue
-        if now != f["sha256"]:
-            if not force:
-                left.append(f)
-                continue
-            if live.is_file():
-                move(live, run / "overwritten" / f["name"])
-        if f["how"] == "new":
-            if live.is_file():
-                move(live, run / "undone" / f["name"])
-            for folder in f["folders"]:  # the deepest first; one that is in use stays
-                try:
-                    Path(folder).rmdir()
-                except OSError:
-                    break
+    for f in reversed(applied["files"]):
+        try:
+            why = restore(run, f, force)
+        except OSError as e:
+            why = f"could not be written: {e.strerror or type(e).__name__}"
+        if why:
+            left.append((f, why))
         else:
-            write(live, (run / "before" / f["name"]).read_bytes())
-        back.append(f["name"])
+            back.append(f["name"])
     if left:
-        save(run, "applied.json", {**applied, "files": left[::-1]})
+        save(run, "applied.json", {**applied, "files": [f for f, _ in left[::-1]]})
     else:
         os.replace(run / "applied.json", run / "undone.json")
-    return back[::-1], [f["name"] for f in left]
+    return back[::-1], [(f["name"], why) for f, why in left]
+
+
+def restore(run: Path, f: dict, force: bool) -> str:
+    """Put one file back. The reason when it stays as it is, else nothing."""
+    live = Path(f["live"])
+    now = digest(live.read_bytes()) if live.is_file() else ""
+    if now == f["was"]:  # apply stopped before this one, or it is back already
+        return ""
+    if now != f["sha256"] and not force:
+        return "edited after apply"
+    original = b"" if f["how"] == "new" else (run / "before" / f["name"]).read_bytes()
+    if f["how"] != "new" and digest(original) != f["was"]:
+        return "its original in before/ was edited, so it is not the original any more"
+    if now != f["sha256"] and live.is_file():
+        move(live, run / "overwritten" / f["name"])
+    if f["how"] == "new":
+        if live.is_file():
+            move(live, run / "undone" / f["name"])
+        for folder in f["folders"]:  # the deepest first; one that is in use stays
+            try:
+                Path(folder).rmdir()
+            except OSError:
+                break
+        return ""
+    taken = run / "removed" / f["name"]
+    if f["how"] == "removed" and taken.is_file() and digest(taken.read_bytes()) == f["was"]:
+        move(taken, live)  # the file itself, with its rights and its date
+    else:
+        write(live, original)
+    return ""

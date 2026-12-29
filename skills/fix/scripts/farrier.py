@@ -48,6 +48,10 @@ import scan as checks
 SHOWN = 40
 
 
+def files(n: int) -> str:
+    return f"{n} file{'' if n == 1 else 's'}"
+
+
 def say(word: str, reason: str) -> None:
     print(f"verdict: {word} | {reason}")
 
@@ -110,7 +114,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
             )
         )
         return 1 if found else 0
-    print(f"farrier scan | {len(items)} files | project {project}")
+    print(f"farrier scan | {files(len(items))} | project {project}")
     if not items:
         say("ok", "no setup files in this scope")
         return 0
@@ -122,7 +126,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
         print(f"{f.level:8} {f.check:16} {f.file}:{f.line}  {f.what}")
     if len(found) > SHOWN and not a.all:
         print(f"... and {len(found) - SHOWN} more, add --all")
-    say("attention" if found else "ok", f"{tally(found)} in {len(items)} files")
+    say("attention" if found else "ok", f"{tally(found)} in {files(len(items))}")
     return 1 if found else 0
 
 
@@ -150,7 +154,7 @@ def cmd_start(a: argparse.Namespace) -> int:
     print(f"originals:  {(run / 'before').as_posix()}")
     say(
         "ok",
-        f"{len(items)} files copied, the live setup is untouched; the scan found {tally(found)}",
+        f"{files(len(items))} copied, the live setup is untouched; the scan found {tally(found)}",
     )
     return 0
 
@@ -219,7 +223,7 @@ def cmd_diff(a: argparse.Namespace) -> int:
             f"{len(lost)} lines that set a limit went away: each needs the owner's yes, or put it back",
         )
         return 1
-    say("ok", f"{len(found)} files ready to go live")
+    say("ok", f"{files(len(found))} ready to go live")
     return 0
 
 
@@ -232,8 +236,9 @@ def cases_of(run: Path) -> list[dict]:
     except (ValueError, KeyError, TypeError):
         print(f'{path}: not readable, it needs a list under "cases"', file=sys.stderr)
         raise SystemExit(2) from None
-    for i, c in enumerate(cases, 1):
-        c.setdefault("id", f"case-{i}")
+    for i, c in enumerate(cases if isinstance(cases, list) else [], 1):
+        if isinstance(c, dict):
+            c.setdefault("id", f"case-{i}")
     wrong = proof.bad_cases(cases)
     if wrong:
         print("\n".join(wrong), file=sys.stderr)
@@ -314,7 +319,7 @@ def cmd_prove(a: argparse.Namespace) -> int:
     if word == "blocked":
         say(
             "blocked",
-            "no session reached the model: run this in a terminal where claude is signed in",
+            "no case has an answer on both sides, so nothing was compared; is claude signed in here?",
         )
         return 3
     say(
@@ -346,7 +351,7 @@ def cmd_apply(a: argparse.Namespace) -> int:
     if not a.yes:
         say(
             "attention",
-            f"{len(found)} files would change; nothing written without --yes",
+            f"{files(len(found))} would change; nothing written without --yes",
         )
         return 1
     done, error = runs.apply(run)
@@ -357,7 +362,7 @@ def cmd_apply(a: argparse.Namespace) -> int:
         print(f"stopped at  {error}")
         say("attention", f"{len(done)} of {len(found)} files are live. Take them back with: {back}")
         return 1
-    say("ok", f"{len(done)} files live. Take it back with: {back}")
+    say("ok", f"{files(len(done))} live. Take it back with: {back}")
     return 0
 
 
@@ -367,15 +372,18 @@ def cmd_undo(a: argparse.Namespace) -> int:
     if not (run / "applied.json").is_file():
         say("ok", "this run is not live, nothing to undo")
         return 0
-    back, left = runs.undo(run, force=a.force)
-    for name in left:
-        print(f"left alone  {name}: edited after apply; its original is before/{name}")
-    say(
-        "attention" if left else "ok",
-        f"{len(back)} files put back"
-        + (f", {len(left)} left alone (--force overwrites them)" if left else ""),
-    )
-    return 1 if left else 0
+    try:
+        back, left = runs.undo(run, force=a.force)
+    except ValueError as e:
+        say("blocked", f"nothing put back: {e}")
+        return 1
+    for name, why in left:
+        print(f"left alone  {name}: {why}; its original is before/{name}")
+    if left:
+        say("attention", f"{files(len(back))} put back, {len(left)} left alone (--force overwrites edited ones and keeps a copy)")
+        return 1
+    say("ok", f"{files(len(back))} put back")
+    return 0
 
 
 def cmd_runs(a: argparse.Namespace) -> int:
