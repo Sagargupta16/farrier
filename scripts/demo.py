@@ -211,6 +211,34 @@ def hard_cases(step) -> None:
     code, out = farrier("undo", quiet=True)
     step("and works again once the record is back", code == 0 and files() == first, out)
 
+    fresh()
+    first, after = files(), copies()
+    edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences.")
+    edit(after / "project/claude~dir/rules/testing.md", "jest", "vitest")
+    farrier("apply", "--yes", quiet=True)
+    lock(stuck, True)
+    code, out = farrier("undo", quiet=True)
+    named = code == 1 and "could not be written" in out and "1 file put back" in out
+    lock(stuck, False)
+    code, again = farrier("undo", quiet=True)
+    step("undo goes on past a locked file, names it, and finishes later", named and code == 0 and files() == first, out + again)
+
+    if os.name == "nt":
+        return  # rights of this kind exist on macOS and Linux only
+    fresh()
+    note = BOX / "home/memory/port-clash.md"
+    note.chmod(0o600)
+    ENV["FARRIER_HOME"] = str(BOX / "shared")
+    (BOX / "shared").mkdir(mode=0o755)
+    after = copies()
+    (after / "memory/port-clash.md").unlink()
+    farrier("apply", "--yes", quiet=True)
+    gone = not note.exists()
+    farrier("undo", quiet=True)
+    step("a removed file comes back with its rights", gone and stat.S_IMODE(note.stat().st_mode) == 0o600)
+    step("a folder of yours keeps its rights", stat.S_IMODE((BOX / "shared").stat().st_mode) == 0o755)
+    ENV["FARRIER_HOME"] = str(BOX / "farrier")
+
 
 def main() -> int:
     args = sys.argv[1:]
