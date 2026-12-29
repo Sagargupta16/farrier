@@ -367,15 +367,18 @@ def cmd_undo(a: argparse.Namespace) -> int:
     if not (run / "applied.json").is_file():
         say("ok", "this run is not live, nothing to undo")
         return 0
-    back, left = runs.undo(run, force=a.force)
-    for name in left:
-        print(f"left alone  {name}: edited after apply; its original is before/{name}")
-    say(
-        "attention" if left else "ok",
-        f"{len(back)} files put back"
-        + (f", {len(left)} left alone (--force overwrites them)" if left else ""),
-    )
-    return 1 if left else 0
+    try:
+        back, left = runs.undo(run, force=a.force)
+    except ValueError as e:
+        say("blocked", f"nothing put back: {e}")
+        return 1
+    for name, why in left:
+        print(f"left alone  {name}: {why}; its original is before/{name}")
+    if left:
+        say("attention", f"{len(back)} files put back, {len(left)} left alone (--force overwrites edited ones and keeps a copy)")
+        return 1
+    say("ok", f"{len(back)} files put back")
+    return 0
 
 
 def cmd_runs(a: argparse.Namespace) -> int:

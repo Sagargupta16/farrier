@@ -192,6 +192,25 @@ def hard_cases(step) -> None:
     code, undone = farrier("undo", quiet=True)
     step("an apply that breaks halfway says so and can be undone", half and code == 0 and files() == first, out + undone)
 
+    fresh()
+    after = copies()
+    run = after.parent
+    edit(after / "user/CLAUDE.md", "Short sentences.", "Short, plain sentences. See [a page](https://example.com/a?b=1).")
+    edit(run / "before/user/CLAUDE.md", "Short sentences.", "Something else.")
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("an original that was edited in before/ stops the run", code == 1 and "its original in before/ was edited" in out, out)
+    edit(run / "before/user/CLAUDE.md", "Something else.", "Short sentences.")
+    code, out = farrier("apply", "--yes", quiet=True)
+    step("a link to a web page is no fault", code == 0, out)
+    record = run / "applied.json"
+    kept = record.read_bytes()
+    record.write_bytes(b"")
+    code, out = farrier("undo", quiet=True)
+    step("undo with a lost record does not claim success", code == 1 and "nothing put back" in out, out)
+    record.write_bytes(kept)
+    code, out = farrier("undo", quiet=True)
+    step("and works again once the record is back", code == 0 and files() == first, out)
+
 
 def main() -> int:
     args = sys.argv[1:]
