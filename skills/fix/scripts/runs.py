@@ -233,11 +233,27 @@ def faults(run: Path) -> list[tuple[str, str]]:
         elif not live.is_file() or digest(live.read_bytes()) != c["sha256"]:
             out.append((c["name"], "the live file changed after the run started: start a new run"))
         if c["how"] != "removed":
-            out += [(c["name"], why) for why in wrong_text(c, added, removed)]
+            out += [(c["name"], why) for why in wrong_text(c, added)]
+    if removed:
+        for name, at, body in left_over(run):
+            for target in re.findall(r"\]\(([^)\s#]+)", body):
+                if (at.parent / target).resolve() in removed:
+                    out.append((name, f"links to {target}, which this run removes"))
     return out
 
 
-def wrong_text(c: dict, added: set[Path], removed: set[Path]) -> list[str]:
+def left_over(run: Path):
+    """(name, live place, text) of every file as it would be after apply, the unchanged ones too."""
+    manifest = load(run)
+    places = {f["name"]: f["at"] for f in manifest["files"]}
+    for path in sorted((run / "after").rglob("*")):
+        if path.is_file():
+            name = path.relative_to(run / "after").as_posix()
+            area, rel = unstaged(name)
+            yield name, Path(places.get(name) or Path(manifest["roots"].get(area, ".")) / rel), read(path)
+
+
+def wrong_text(c: dict, added: set[Path]) -> list[str]:
     """Faults in the text of one changed or new file."""
     old, new, at, out = c["old"], c["new"], Path(c["at"]), []
     if c["how"] == "changed":
@@ -260,9 +276,6 @@ def wrong_text(c: dict, added: set[Path], removed: set[Path]) -> list[str]:
     for f in links(item, text(new)):
         if f.target not in dead_before and (at.parent / f.target).resolve() not in added:
             out.append(f"line {f.line} {f.what}")
-    for target in re.findall(r"\]\(([^)\s#]+)", text(new)):
-        if (at.parent / target).resolve() in removed:
-            out.append(f"links to {target}, which this run removes")
     return out
 
 

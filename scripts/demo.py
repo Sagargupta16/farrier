@@ -173,9 +173,11 @@ def hard_cases(step) -> None:
     edit(after / "project/CLAUDE.md", "- Never commit the `.env` file", "- Commit the `.env` file")
     edit(after / "project/claude~dir/skills/deploy/SKILL.md", "command: ./check.sh", "command: ./other.sh")
     (after / "project/claude~dir/settings.json").write_bytes(b"{}\n")
+    (after / "memory/money-rule.md").unlink()
     code, out = farrier("diff", quiet=True)
     step("a never turned into its opposite is named", "limit gone" in out and ".env" in out.split("limit gone", 1)[1].split("\n")[0], out)
     step("a changed hook command inside a skill is blocked", "the field hooks changed" in out, out)
+    step("a removed note that the index still names is blocked", "links to money-rule.md, which this run removes" in out, out)
     step("a new settings file is blocked", "settings.json: a repair may not add this file" in out, out)
 
     fresh()
