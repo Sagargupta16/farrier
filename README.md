@@ -68,6 +68,10 @@ Ten sources: the Claude Code docs, Anthropic's prompt audit guide, and articles 
 - `/doctor` and `/skill-doctor` are built into Claude Code: use them for the installation, unused skills and what each one costs.
 - The test sessions leave out plugins, MCP servers and hooks on both sides, so they compare your text and nothing else.
 - A handful of test cases shows only big differences. farrier prints how likely luck is; use `--runs 3` when it matters.
+- farrier is new. Commit your setup or keep a copy of your own before the first repair, as you would with any new tool that writes to your files.
+- It is an independent project, not made or endorsed by Anthropic.
+
+Found something? [CONTRIBUTING.md](CONTRIBUTING.md) says what helps, [SECURITY.md](SECURITY.md) how to report a hole in private.
 
 ## License
 

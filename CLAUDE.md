@@ -2,7 +2,7 @@
 
 > Stacks on the workspace root `CLAUDE.md`, which loads by itself. Only what the code does not show.
 
-farrier is a Claude Code plugin that repairs a Claude Code setup on working copies, tests old against new and can undo. Private while it is new; every file is written as if it were public already.
+farrier is a Claude Code plugin that repairs a Claude Code setup on working copies, tests old against new and can undo. Strangers run it on their own files, so losing or changing one unasked is the worst thing it can do.
 
 ## Run and check
 
@@ -23,7 +23,7 @@ npx -y @sagargupta1610/skillcheck@0.2.10 lint skills
 
 ## Rules here
 
-- A change to the skill, the agent or a script gets a new version in both manifests and a `CHANGELOG.md` entry. Claude Code updates an installed plugin only when the version changes.
+- A change to the skill, the agent or a script gets a new version in `plugin.json` and a `CHANGELOG.md` entry. Claude Code updates an installed plugin only when the version changes. The marketplace entry has none, because the manifest would override it anyway.
 - No real setup, prompt, path or name of a person's project goes into this repo, also not in an example or a test case.
 - A new check has to be right on real setups before it goes in: run the scan on a few and read every line it prints. A false alarm costs more trust than a missed fault.
 - `before/` in a run is never written after `start`. Undo depends on it.
