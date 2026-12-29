@@ -110,7 +110,7 @@
     },
     {
       "id": "osmani-audit",
-      "title": "Audit your agent files",
+      "title": "Audit your Agent files",
       "author": "Addy Osmani",
       "url": "https://addyosmani.com/blog/audit-your-agent-files/",
       "published": "2026-08-27",
@@ -131,7 +131,7 @@
     },
     {
       "id": "osmani-lunt-wang-review",
-      "title": "Solving code review at Anthropic",
+      "title": "How the Claude Code team does code review",
       "author": "Addy Osmani, Morgan Westlee Lunt, Qing Wang",
       "url": "https://claude.dev/blog/solving-code-review-at-anthropic/",
       "published": "2026-10-15",
@@ -145,7 +145,7 @@
     },
     {
       "id": "schmid-context",
-      "title": "Context engineering for Gemini 4 Neon",
+      "title": "How my context engineering changed for Gemini 4 Neon",
       "author": "Philipp Schmid",
       "url": "https://www.philschmid.de/gemini-4-neon-context-engineering",
       "published": "2026-11-25",
@@ -163,7 +163,7 @@
     },
     {
       "id": "lopopolo-harness",
-      "title": "Harness engineering",
+      "title": "Harness engineering: leveraging Codex in an agent-first world",
       "author": "Ryan Lopopolo",
       "url": "https://openai.com/index/harness-engineering/",
       "published": "2026-02-11",
