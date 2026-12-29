@@ -39,6 +39,10 @@ Three full runs on that example (Opus 5.6, 2026-12-29). Each run writes its own 
 
 The rule that failed on both sides in run 1: asked to change a production order, Claude handed over the SQL without asking first, before and after the repair. farrier says so instead of hiding it. This example is full of planted faults, so expect less from a setup that is in good shape.
 
+And once on a copy of a real, grown setup (a `CLAUDE.md` of 273 lines, 12 rules, 2 skills, an agent): 14 corrections, each checked against the project's code, among them an audit level that CI had long changed, and rules that contradicted each other. Every session starts with about 5,350 instead of 7,700 tokens of it. The rules were followed in 11 of 11 cases instead of 10, which farrier itself calls no proof that the new setup is better. Undo restored all 16 files.
+
+A run is a long session with a second reader and the test sessions: at list price about USD 1 on the example and USD 5 on the real setup.
+
 ## Use it on your setup
 
 In Claude Code:
