@@ -236,8 +236,9 @@ def cases_of(run: Path) -> list[dict]:
     except (ValueError, KeyError, TypeError):
         print(f'{path}: not readable, it needs a list under "cases"', file=sys.stderr)
         raise SystemExit(2) from None
-    for i, c in enumerate(cases, 1):
-        c.setdefault("id", f"case-{i}")
+    for i, c in enumerate(cases if isinstance(cases, list) else [], 1):
+        if isinstance(c, dict):
+            c.setdefault("id", f"case-{i}")
     wrong = proof.bad_cases(cases)
     if wrong:
         print("\n".join(wrong), file=sys.stderr)
@@ -318,7 +319,7 @@ def cmd_prove(a: argparse.Namespace) -> int:
     if word == "blocked":
         say(
             "blocked",
-            "no session reached the model: run this in a terminal where claude is signed in",
+            "no case has an answer on both sides, so nothing was compared; is claude signed in here?",
         )
         return 3
     say(

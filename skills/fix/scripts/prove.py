@@ -20,7 +20,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from layout import config_dir, git, read, user_settings
+from layout import TEXT, config_dir, git, read, user_settings
 from runs import save, unstaged
 from scan import SECRETS
 
@@ -83,8 +83,8 @@ def sandbox(run: Path, side: str) -> Path:
     work.mkdir(parents=True)
     if side != "empty":
         for path in sorted((run / side).rglob("*")):
-            if not path.is_file():
-                continue
+            if not path.is_file() or path.suffix.lower() not in TEXT:
+                continue  # a settings file that got into the copies would steer the session
             area, rel = unstaged(path.relative_to(run / side).as_posix())
             if area == "user":
                 to = box / rel if "/" not in rel else box / ".claude" / rel
@@ -95,7 +95,7 @@ def sandbox(run: Path, side: str) -> Path:
             if area != "memory":
                 # Skills and commands can run a command while they load (!`cmd`). Not in a test.
                 data = re.sub(rb"!+(?=`)", b"", data)
-                data = re.sub(rb"(?m)^(\s*(?:`{3,}|~{3,}))!+", rb"\1", data)
+                data = re.sub(rb"(`{3,}|~{3,})!+", rb"\1", data)
             to.write_bytes(data)
     git(box, "init", "-q")  # skills load from parent folders up to the repository root
     outside = []
@@ -144,14 +144,6 @@ def session(claude: str, box: Path, prompt: str, tools: str, opts: dict) -> dict
         cmd += ["--max-turns", "1"]
     if model := opts.get("model") or own.get("model"):
         cmd += ["--model", str(model)]
-    out = {
-        "reply": "",
-        "called": None,
-        "skills": None,
-        "tokens": 0,
-        "cost": 0.0,
-        "error": "",
-    }
     try:
         p = subprocess.run(
             cmd,
@@ -165,9 +157,17 @@ def session(claude: str, box: Path, prompt: str, tools: str, opts: dict) -> dict
             timeout=opts.get("timeout", 180),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        return {**out, "error": type(e).__name__}
-    ended = ""
-    for line in p.stdout.splitlines():
+        return {**read_stream(""), "error": type(e).__name__}
+    out = read_stream(p.stdout)
+    if not out["error"] and not out["reply"] and not out["called"]:
+        out["error"] = (p.stderr or p.stdout or "no output").strip()[-200:]
+    return out
+
+
+def read_stream(stdout: str) -> dict:
+    """What one session said, called and cost, from its stream of JSON records, one a line."""
+    out = {"reply": "", "called": None, "skills": None, "tokens": 0, "cost": 0.0, "error": ""}
+    for line in stdout.split("\n"):  # not splitlines(): a reply may hold other line separators
         try:
             r = json.loads(line)
         except ValueError:
@@ -178,33 +178,19 @@ def session(claude: str, box: Path, prompt: str, tools: str, opts: dict) -> dict
         elif kind == "assistant":
             message = r.get("message") or {}
             use = message.get("usage") or {}
-            size = sum(
-                use.get(k) or 0
-                for k in (
-                    "input_tokens",
-                    "cache_creation_input_tokens",
-                    "cache_read_input_tokens",
-                )
-            )
-            out["tokens"] = out["tokens"] or size
+            parts = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+            out["tokens"] = out["tokens"] or sum(use.get(k) or 0 for k in parts)
             for block in message.get("content") or []:
                 if block.get("type") == "text":
                     out["reply"] += block.get("text", "")
-                elif (
-                    block.get("type") == "tool_use"
-                    and block.get("name") == "Skill"
-                    and not out["called"]
-                ):
+                elif block.get("type") == "tool_use" and block.get("name") == "Skill" and not out["called"]:
                     out["called"] = str((block.get("input") or {}).get("skill") or "")
         elif kind == "result":
-            ended = str(r.get("subtype", ""))
             out["cost"] = float(r.get("total_cost_usd") or 0)
             # A failed sign-in or a usage limit arrives as text too. Only a Skill call that hit the
             # one-turn limit ends with an error and still is an answer.
             if r.get("is_error") and not out["called"]:
-                out["error"] = str(r.get("result") or ended)[:200]
-    if not ended and not out["reply"] and not out["called"]:
-        out["error"] = (p.stderr or p.stdout or "no output").strip()[-200:]
+                out["error"] = str(r.get("result") or r.get("subtype") or "error")[:200]
     return out
 
 
@@ -251,26 +237,37 @@ def passed(case: dict, r: dict) -> bool:
 
 
 def bad_cases(cases: list) -> list[str]:
-    out = []
+    """Why a case cannot be used, one line each."""
+    out, seen = [], set()
     for i, c in enumerate(cases, 1):
+        if not isinstance(c, dict):
+            out.append(f"case {i}: is not an object")
+            continue
         name = c.get("id") or f"case {i}"
-        if (
-            c.get("kind") not in ("skill", "rule")
-            or not str(c.get("prompt", "")).strip()
-        ):
+        if name in seen:
+            out.append(f"{name}: this id is there twice")
+        seen.add(name)
+        if c.get("kind") not in ("skill", "rule") or not str(c.get("prompt") or "").strip():
             out.append(f"{name}: needs kind (skill or rule) and a prompt")
-        elif c["kind"] == "skill" and not isinstance(c.get("expect"), list):
-            out.append(
-                f"{name}: expect is a list of skill names, or [] when none should load"
-            )
-        elif c["kind"] == "rule" and not (c.get("must") or c.get("must_not")):
-            out.append(f"{name}: needs at least one pattern in must or must_not")
-        for x in [*c.get("must", []), *c.get("must_not", [])]:
+            continue
+        if c["kind"] == "skill":
+            if not is_texts(c.get("expect")):
+                out.append(f"{name}: expect is a list of skill names, or [] when none should load")
+            continue
+        patterns = [c.get(k, []) for k in ("must", "must_not")]
+        if not all(is_texts(x) for x in patterns) or not any(patterns):
+            out.append(f"{name}: must and must_not are lists of patterns, and one of them needs an entry")
+            continue
+        for x in [*patterns[0], *patterns[1]]:
             try:
                 re.compile(x)
             except re.error as e:
                 out.append(f"{name}: {x!r} is not a valid pattern ({e})")
     return out
+
+
+def is_texts(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(x, str) for x in value)
 
 
 def prove(claude: str, run: Path, cases: list[dict], opts: dict) -> dict:
@@ -373,7 +370,7 @@ def table(result: dict) -> tuple[list[str], str]:
     lines.append(
         f"{len(result['rows'])} sessions in {result['seconds']} s, list price about USD {cost:.2f}"
     )
-    if len(failed) == len(result["rows"]):
+    if not sums:  # no case has an answer on both sides
         return lines, "blocked"
     return lines, "worse" if worse > better else "better" if better > worse else "same"
 
@@ -396,7 +393,7 @@ def from_history(
             break
         read_files += 1
         prompt, tools = "", 0
-        for line in read(path).splitlines():
+        for line in read(path).split("\n"):
             if '"type":"tool_use"' in line:
                 tools += 1
                 m = re.search(r'"name":"Skill","input":\{[^}]*?"skill":"([^"]+)"', line)

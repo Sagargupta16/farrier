@@ -117,6 +117,7 @@ def walk() -> int:
     empty = [p for p in (BOX / "project").rglob("*") if p.is_dir() and ".git" not in p.parts and not any(p.iterdir())]
     step("and leaves no empty folder", not empty, str(empty))
     hard_cases(step)
+    test_code(step)
     print(f"verdict: {'attention' if failed else 'ok'} | {len(failed)} steps failed")
     return 1 if failed else 0
 
@@ -238,6 +239,51 @@ def hard_cases(step) -> None:
     step("a removed file comes back with its rights", gone and stat.S_IMODE(note.stat().st_mode) == 0o600)
     step("a folder of yours keeps its rights", stat.S_IMODE((BOX / "shared").stat().st_mode) == 0o755)
     ENV["FARRIER_HOME"] = str(BOX / "farrier")
+
+
+def test_code(step) -> None:
+    """The part that measures, without starting a session."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(TOOL.parent))
+    import prove
+
+    fresh()
+    after = copies()
+    fence = "`" * 3
+    edit(
+        after / "project/claude~dir/skills/deploy/SKILL.md",
+        "1. Read",
+        f"Now: !`date`\n\n- {fence}!\n  date\n  {fence}\n\n1. Read",
+    )
+    (after / "project/claude~dir/settings.json").write_bytes(b"{}\n")
+    box = prove.sandbox(after.parent, "after")
+    seen = "".join(p.read_text(encoding="utf-8") for p in box.rglob("*.md"))
+    step("no command in a skill can run in a test session", "!`" not in seen and f"{fence}!" not in seen and "date" in seen)
+    step("no settings file reaches a test session", not (box / "project/.claude/settings.json").exists())
+
+    wrong = [
+        {"id": "a", "kind": "rule", "prompt": "x", "must": "pnpm"},
+        {"id": "b", "kind": "rule", "prompt": "x", "must": [404]},
+        {"id": "b", "kind": "skill", "prompt": "x", "expect": []},
+        "c",
+    ]
+    found = prove.bad_cases(wrong)
+    step("cases that would be scored wrongly are refused", len(found) == 4, str(found))
+
+    case = {"id": "a", "kind": "rule", "prompt": "x", "must": ["y"]}
+    rows = [
+        {"side": side, "id": "a", "ok": ok, "tokens": 0, "cost": 0, "error": "" if ok else "HTTP 500"}
+        for side, ok in (("before", None), ("after", True))
+    ]
+    word = prove.table({"cases": [case], "rows": rows, "seconds": 1})[1]
+    step("one side without answers is no result", word == "blocked", word)
+
+    record = {"type": "assistant", "message": {"content": [{"type": "text", "text": "one\u2028two"}]}}
+    limit = {"type": "result", "is_error": True, "result": "usage limit reached"}
+    lines = [json.dumps(x, ensure_ascii=False) for x in (record, limit)]
+    whole, stopped = prove.read_stream(lines[0]), prove.read_stream("\n".join(lines))
+    step("a reply with an unusual line break is read whole", whole["reply"] == "one\u2028two")
+    step("a usage limit is an error, not an answer", stopped["error"] == "usage limit reached")
 
 
 def main() -> int:
