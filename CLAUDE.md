@@ -23,6 +23,7 @@ npx -y @sagargupta1610/skillcheck@0.2.10 lint skills
 
 ## Rules here
 
+- A change to the skill, the agent or a script gets a new version in both manifests and a `CHANGELOG.md` entry. Claude Code updates an installed plugin only when the version changes.
 - No real setup, prompt, path or name of a person's project goes into this repo, also not in an example or a test case.
 - A new check has to be right on real setups before it goes in: run the scan on a few and read every line it prints. A false alarm costs more trust than a missed fault.
 - `before/` in a run is never written after `start`. Undo depends on it.

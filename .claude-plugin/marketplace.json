@@ -12,7 +12,7 @@
       "name": "farrier",
       "source": "./",
       "description": "1 skill (fix), 1 agent (checker) and a script without dependencies: scan, working copies, before-and-after test, apply, undo.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "license": "MIT",
       "category": "productivity"
     }

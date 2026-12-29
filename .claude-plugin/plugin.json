@@ -1,6 +1,6 @@
 {
   "name": "farrier",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Repairs a Claude Code setup: finds dead paths, contradictions, stale facts and overgrown text in CLAUDE.md, rules, skills, agents and memory notes, fixes working copies, tests old against new with your own prompts in isolated sessions, and goes live only after your yes, with one command to undo it.",
   "author": {
     "name": "Sagar Gupta",
