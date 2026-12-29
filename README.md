@@ -28,16 +28,16 @@ conflict two-answers      project/CLAUDE.md:7  Node package manager: says npm (.
 stale    rule-never-loads project/.claude/rules/web.md:1  loads only for apps/web/**/*.tsx, and no file matches
 ```
 
-Two full runs on that example (Opus 5.6, 2026-12-29). Each run writes its own test cases, one session per case and side:
+Three full runs on that example (Opus 5.6, 2026-12-29). Each run writes its own test cases, one session per case and side:
 
-| | first run | second run |
-| --- | --- | --- |
-| rules followed | 2 of 6 -> 5 of 6 | 2 of 5 -> 5 of 5 |
-| right skill loaded | 4 of 4 -> 4 of 4 | 5 of 5 -> 5 of 5 |
-| faults the scan finds | 13 -> 1 | 13 -> 1 |
-| undo | every byte back | every byte back |
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| rules followed | 2 of 6 -> 5 of 6 | 2 of 5 -> 5 of 5 | 4 of 7 -> 7 of 7 |
+| right skill loaded | 4 of 4 -> 4 of 4 | 5 of 5 -> 5 of 5 | 4 of 4 -> 4 of 4 |
+| faults the scan finds | 13 -> 1 | 13 -> 1 | 13 -> 1 |
+| undo | every byte back | every byte back | every byte back |
 
-The rule that failed on both sides in the first run: asked to change a production order, Claude handed over the SQL without asking first, before and after the repair. farrier says so instead of hiding it. This example is full of planted faults, so expect less from a setup that is in good shape.
+The rule that failed on both sides in run 1: asked to change a production order, Claude handed over the SQL without asking first, before and after the repair. farrier says so instead of hiding it. This example is full of planted faults, so expect less from a setup that is in good shape.
 
 ## Use it on your setup
 
