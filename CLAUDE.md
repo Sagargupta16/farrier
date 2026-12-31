@@ -27,4 +27,5 @@ npx -y @sagargupta1610/skillcheck@0.2.10 lint skills
 - No real setup, prompt, path or name of a person's project goes into this repo, also not in an example or a test case.
 - A new check has to be right on real setups before it goes in: run the scan on a few and read every line it prints. A false alarm costs more trust than a missed fault.
 - `before/` in a run is never written after `start`. Undo depends on it.
+- The pictures in `docs/readme/` are drawn by `python scripts/build_pictures.py`, which runs the messy example and stops when an answer changed. Never edit an SVG by hand.
 - A rule in the checklist needs a source in `sources.json` whose `expect` phrase is on the live page.
