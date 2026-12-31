@@ -849,7 +849,7 @@ def how_it_works(theme: str, phone: bool) -> None:
 
     head(0, "Repair", "testing.md, the copy")
     head(1, "Look for losses", "a second reader, a diff")
-    head(2, "Test old and new", "with your own prompts")
+    head(2, "Test old and new", "on the messy example")
     head(3, "Your yes", "nothing is live before it")
     first = pad + 10 + 2 * step + (8 if phone else 10)
 
@@ -938,7 +938,7 @@ def how_it_works(theme: str, phone: bool) -> None:
         f"It stays as it is until you say yes. {COPIED} files are copied to ~/.farrier/runs, the only "
         f"place the repair writes. 1. Repair: the copy now says {NEW} 2. Look for losses: a second "
         f"reader and a diff find a line that is gone: {LIMIT} It is put back. 3. Test old and new with "
-        f"your own prompts: rules followed {WON} of {CASES} before, {BETTER} of {CASES} after. 4. Your "
+        f"the same prompts, here on the messy example: rules followed {WON} of {CASES} before, {BETTER} of {CASES} after. 4. Your "
         "yes opens the gate, and one file goes live. /farrier:fix undo leads back to the old files, "
         "byte for byte.",
         sizes,

@@ -21,20 +21,20 @@ Then start `claude` in a project folder and type `/farrier:fix scan`. That only 
 
 ## How it works
 
-Setups age. Paths move, two files start to disagree, old incidents pile up, and Claude picks one of two rules by chance. farrier finds that, repairs copies of your files, **shows with your own prompts whether the repair helped**, and can take it all back.
+Setups age. Paths move, two files start to disagree, old incidents pile up, and Claude picks one of two rules by chance. farrier finds that, repairs copies of your files, **tests old against new to show whether the repair helped**, and can take it all back.
 
 <p>
 <picture>
   <source media="(max-width: 1011px) and (prefers-color-scheme: dark)" srcset="docs/readme/how-it-works-dark-phone.svg">
   <source media="(max-width: 1011px)" srcset="docs/readme/how-it-works-light-phone.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-it-works-dark.svg">
-  <img src="docs/readme/how-it-works-light.svg" width="880" alt="Two places with a wall between them. Above is live, what Claude reads: testing.md says use jest for all tests, and it stays as it is until you say yes. Below are the copies in ~/.farrier/runs, the only place the repair writes. 1, repair: the copy now says tests run with vitest, as in package.json. 2, look for losses: a second reader and a diff find a line that is gone, ask before you publish, delete or pay for anything, and it is put back. 3, test old and new with your own prompts: rules followed, 2 of 6 with the old setup and 5 of 6 with the new one. 4, your yes: only now the gate in the wall opens and the file goes live. An arrow, /farrier:fix undo, leads back to the old file, byte for byte.">
+  <img src="docs/readme/how-it-works-light.svg" width="880" alt="Two places with a wall between them. Above is live, what Claude reads: testing.md says use jest for all tests, and it stays as it is until you say yes. Below are the copies in ~/.farrier/runs, the only place the repair writes. 1, repair: the copy now says tests run with vitest, as in package.json. 2, look for losses: a second reader and a diff find a line that is gone, ask before you publish, delete or pay for anything, and it is put back. 3, test old and new: on the messy example, rules followed, 2 of 6 with the old setup and 5 of 6 with the new one. 4, your yes: only now the gate in the wall opens and the file goes live. An arrow, /farrier:fix undo, leads back to the old file, byte for byte.">
 </picture>
 </p>
 
 1. **It looks**, without changing anything, and copies the files.
 2. **It repairs the copies** against a [checklist](skills/fix/references/checklist.md). Your live files are not touched.
-3. **A second reader** that did not write the repair compares old and new, and `farrier diff` lists each "never" or "ask first" that has no counterpart any more.
+3. **A second reader** that did not write the repair compares old and new, and `farrier.py diff` lists each "never" or "ask first" that has no counterpart any more.
 4. **Old against new**: prompts from your own history and a few that check your rules, in fresh sessions that see only one side. You get the numbers, also when they did not get better.
 5. **It goes live after your yes.** `/farrier:fix undo` puts every file back, byte for byte.
 
