@@ -344,7 +344,7 @@ def strangers_project(step) -> None:
     theirs.write_bytes(b"- Not of this project.\n")
     (project / "CLAUDE.md").unlink()
     try:
-        (project / "CLAUDE.md").symlink_to("../elsewhere/notes.md")
+        (project / "CLAUDE.md").symlink_to(Path("..", "elsewhere", "notes.md"))
     except OSError:
         print("skip a CLAUDE.md that is a link out of the project (this account may not make links)")
     else:
