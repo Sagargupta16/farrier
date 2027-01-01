@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2] - 2027-01-01
+
+### Fixed
+
+- Scan, copy and test: tighter checks on the programs, paths and links that a project folder brings with it. Update before you run farrier on a project you got from someone else.
+- Scan and diff: a line they quote has its keys blanked out.
+- Undo: a second `undo --force` keeps the copy that the first one made.
+
 ## [0.1.1] - 2026-12-29
 
 A second review of the first version. Update before you repair anything with 0.1.0.

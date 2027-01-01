@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,10 +62,26 @@ def user_settings() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def program(name: str) -> str | None:
+    """A program from PATH, as a full path. Windows also searches the current folder for a bare name,
+    and that folder is the project being checked, which may bring its own git.exe."""
+    folders = [x for x in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(x)]
+    endings = os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(os.pathsep) if os.name == "nt" else [""]
+    for folder in folders:
+        for ending in endings:
+            found = os.path.join(folder, name + ending)
+            if os.path.isfile(found) and os.access(found, os.X_OK):
+                return found
+    return None
+
+
 def git(folder: Path, *args: str) -> str:
+    exe = program("git")
+    if not exe:
+        return ""
     try:
         p = subprocess.run(
-            ["git", "-C", str(folder), "-c", "core.quotePath=false", *args],
+            [exe, "-C", str(folder), "-c", "core.quotePath=false", *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -204,6 +221,10 @@ def collect(
         if not item.live.is_file():
             continue
         real = item.live.resolve()
+        # A project may come from someone else: a link in it must not pull a key or .env into the copies.
+        if item.area == "project" and real.suffix.lower() not in TEXT:
+            left.append(f"{item.rel} (a link to a file that is not text)")
+            continue
         if real not in seen and real.stat().st_size <= MAX_BYTES:
             seen.add(real)
             unique.append(item)

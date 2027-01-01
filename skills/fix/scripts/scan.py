@@ -91,6 +91,18 @@ def plain_lines(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def masked(line: str) -> str:
+    """A line that is about to be quoted, without the keys in it."""
+    for pattern in SECRETS.values():
+        line = re.sub(pattern, "[secret]", line)
+    return line
+
+
+def share(target: str) -> bool:
+    """A network share. Testing whether it exists would connect to a server that the file chose."""
+    return re.match(r"[\\/]{2}", target) is not None
+
+
 def exists(path: Path) -> bool:
     try:
         return path.exists()
@@ -119,6 +131,8 @@ def base_of(item: Item) -> Path | None:
 def reachable(item: Item, target: str) -> bool:
     """Does a relative target exist from the file itself, from the project root or, in a skill,
     from the skill's folder? Claude finds all three."""
+    if share(bare(target)):
+        return True
     path = Path(bare(target)).expanduser()
     if path.is_absolute():
         return exists(path)
@@ -176,7 +190,7 @@ def named_path(span: str, item: Item, project: Path) -> Path | None:
     if not s or re.search(r"[\s<>*{}|$\"'()\[\]=]|\.\.\.|://", s) or s[0] in "-@#":
         return None
     s = bare(s)
-    if ELSEWHERE.search(s):
+    if share(s) or ELSEWHERE.search(s):
         return None
     if s.startswith(("~/", "~\\")):
         return Path(s).expanduser()
@@ -349,7 +363,7 @@ def repeats(loaded: list[tuple[Item, str]]) -> list[Finding]:
                         "said-twice",
                         item.label,
                         n,
-                        f"repeats {first[0]}:{first[1]}: {line.strip()[:70]}",
+                        f"repeats {first[0]}:{first[1]}: {masked(line.strip())[:70]}",
                     )
                 )
             else:
@@ -426,7 +440,7 @@ def conflicts(loaded: list[tuple[Item, str]]) -> list[Finding]:
                 continue
             for n, line in plain_lines(text):
                 for tool in mentions(line, tools):
-                    wanted.setdefault(tool, (item.label, n, line.strip()))
+                    wanted.setdefault(tool, (item.label, n, masked(line.strip())))
         for a, b in itertools.combinations(wanted, 2):
             (fa, na, la), (fb, nb, lb) = wanted[a], wanted[b]
             # A line that names both tools explains when to use which.
@@ -556,7 +570,7 @@ def hooks(project: Path) -> list[Finding]:
             command = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\}?", lambda _: project.as_posix(), command)
             command = re.sub(r"\$\{?HOME\}?", lambda _: Path.home().as_posix(), command)
             for word in words_of(command):
-                if "$" in word or not re.search(r"\.(?:sh|py|js|mjs|cjs|ts|ps1)$", word):
+                if "$" in word or share(word) or not re.search(r"\.(?:sh|py|js|mjs|cjs|ts|ps1)$", word):
                     continue
                 at = Path(word).expanduser()
                 if not exists(at if at.is_absolute() else project / at):

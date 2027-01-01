@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from collections import Counter
 from dataclasses import asdict
@@ -301,7 +300,7 @@ def cmd_prove(a: argparse.Namespace) -> int:
             f"nothing started: --live runs {total} sessions, which count as your normal Claude usage",
         )
         return 0
-    claude = shutil.which("claude")
+    claude = layout.program("claude")
     if not claude:
         say("blocked", "claude is not on PATH")
         return 3

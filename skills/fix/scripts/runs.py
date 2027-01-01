@@ -20,7 +20,7 @@ import shutil
 from pathlib import Path
 
 from layout import TEXT, Item, frontmatter, raw_fields, read
-from scan import links
+from scan import links, masked
 
 # Fields that decide what a skill, command or agent may do: a repair never changes them by itself.
 POWER = {
@@ -211,7 +211,7 @@ def lost_limits(run: Path) -> list[tuple[str, int, str]]:
             if line in kept or not mine or not LIMIT.search(line):
                 continue
             if not any(len(mine & other) / len(mine) >= 0.6 for other in pool):
-                out.append((c["name"], n, line.strip()))
+                out.append((c["name"], n, masked(line.strip())))
     return out
 
 
@@ -247,7 +247,7 @@ def faults(run: Path) -> list[tuple[str, str]]:
 
 def place(at: Path, target: str) -> Path | None:
     """The file a relative link in `at` leads to, or None for a web address and the like."""
-    if re.match(r"^(?:[a-z][\w+.-]*:|//)", target, re.I):
+    if re.match(r"^(?:[a-z][\w+.-]*:|[\\/]{2})", target, re.I):
         return None
     try:
         return (at.parent / target).resolve()
@@ -308,6 +308,7 @@ def write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.farrier-tmp")
     try:
+        temp.unlink(missing_ok=True)  # a link left under this name would be written through
         temp.write_bytes(data)
         if path.exists():
             shutil.copymode(path, temp)
@@ -321,7 +322,11 @@ def write(path: Path, data: bytes) -> None:
 
 def move(path: Path, to: Path) -> None:
     to.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(path), str(to))
+    free, n = to, 1
+    while free.exists():  # a copy kept earlier stays
+        n += 1
+        free = to.with_name(f"{to.name}.{n}")
+    shutil.move(str(path), str(free))
 
 
 def apply(run: Path) -> tuple[list[dict], str]:
