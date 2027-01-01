@@ -13,7 +13,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from layout import Item, always_loaded, config_dir, frontmatter, git, read, split_list, walk
+from layout import SECRETS, Item, always_loaded, config_dir, frontmatter, git, linked_away, masked, read, split_list, walk
 
 LEVELS = ("risk", "broken", "conflict", "stale", "heavy", "look")
 LINES_MAX = 200  # CLAUDE.md target and the part of MEMORY.md that loads
@@ -21,16 +21,6 @@ INDEX_BYTES = 25 * 1024
 LISTING_MAX = 1536  # a skill's description and when_to_use, cut after this
 OLD_DAYS = 90
 
-SECRETS = {
-    "an API key (sk-...)": r"\bsk-[A-Za-z0-9_-]{24,}",
-    "a GitHub token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,})",
-    "an AWS access key id": r"\bAKIA[0-9A-Z]{16}\b",
-    "a Slack token": r"\bxox[baprs]-[A-Za-z0-9-]{12,}",
-    "a Google API key": r"\bAIza[0-9A-Za-z_-]{35}\b",
-    "an npm token": r"\bnpm_[A-Za-z0-9]{36}\b",
-    "a private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-    "a signed token (JWT)": r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.",
-}
 # Tools of one family: telling the agent to use two of them is a contradiction.
 FAMILIES = {
     "Node package manager": ("npm", "yarn", "pnpm", "bun"),
@@ -53,6 +43,7 @@ CAPS = re.compile(
 )
 LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 SPAN = re.compile(r"`([^`\n]+)`")
+FOLDER = re.compile(r"\$\{?(CLAUDE_PROJECT_DIR|HOME)\}?")
 IMPORT = re.compile(r"(?:^|\s)@([~.\w/][^\s`,;)\"']*)")
 # Files a tool makes when it is set up, and folders that come and go: their absence says nothing.
 ELSEWHERE = re.compile(
@@ -89,13 +80,6 @@ def plain_lines(text: str) -> list[tuple[int, str]]:
         if n > skip and not fence:
             out.append((n, line))
     return out
-
-
-def masked(line: str) -> str:
-    """A line that is about to be quoted, without the keys in it."""
-    for pattern in SECRETS.values():
-        line = re.sub(pattern, "[secret]", line)
-    return line
 
 
 def share(target: str) -> bool:
@@ -391,7 +375,7 @@ def project_uses(project: Path) -> dict[str, tuple[str, str]]:
     """Family -> (tool, where that shows), when the project's own files leave no doubt."""
     out: dict[str, tuple[str, str]] = {}
     try:
-        package = json.loads(read(project / "package.json") or "{}")
+        package = {} if linked_away(project / "package.json", project) else json.loads(read(project / "package.json") or "{}")
     except ValueError:
         package = {}
     locks = {"pnpm-lock.yaml": "pnpm", "package-lock.json": "npm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun"}
@@ -559,6 +543,8 @@ def hooks(project: Path) -> list[Finding]:
     """Hook commands in settings.json that start a script which is not there."""
     out = []
     for label, path in (("user", config_dir() / "settings.json"), ("project", project / ".claude" / "settings.json")):
+        if label == "project" and linked_away(path, project):
+            continue
         try:
             data = json.loads(read(path) or "{}")
         except ValueError:
@@ -567,11 +553,11 @@ def hooks(project: Path) -> list[Finding]:
         groups = [(event, g) for event, gs in (data.get("hooks") or {}).items() for g in gs or []]
         for event, hook in ((e, h) for e, g in groups for h in g.get("hooks") or []):
             command = str(hook.get("command", ""))
-            command = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\}?", lambda _: project.as_posix(), command)
-            command = re.sub(r"\$\{?HOME\}?", lambda _: Path.home().as_posix(), command)
             for word in words_of(command):
-                if "$" in word or share(word) or not re.search(r"\.(?:sh|py|js|mjs|cjs|ts|ps1)$", word):
+                # Looked at as written: the project or the home folder may itself lie on a share.
+                if share(word) or "$" in FOLDER.sub("", word) or not re.search(r"\.(?:sh|py|js|mjs|cjs|ts|ps1)$", word):
                     continue
+                word = FOLDER.sub(lambda m: (project if m[1] != "HOME" else Path.home()).as_posix(), word)
                 at = Path(word).expanduser()
                 if not exists(at if at.is_absolute() else project / at):
                     what = f"the {event} hook starts {word}, which is not there"

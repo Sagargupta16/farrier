@@ -5,7 +5,10 @@
 ### Fixed
 
 - Scan, copy and test: tighter checks on the programs, paths and links that a project folder brings with it. Update before you run farrier on a project you got from someone else.
-- Scan and diff: a line they quote has its keys blanked out.
+- Scan: git starts no program that the project's own git config names (a file watcher, hooks, the ssh or upload command of a fetch), and that config can no longer point farrier at another folder.
+- Scan, copy, apply and undo: a file or folder of a project that is a link to a place outside it is left out and named, and nothing is written through one. Links in your own `~/.claude` work as before.
+- Scan: a missing hook script is reported also when the project or your home folder is on a network share.
+- Scan and diff: a line they quote has its keys blanked out, also in the message about broken frontmatter.
 - Undo: a second `undo --force` keeps the copy that the first one made.
 
 ## [0.1.1] - 2026-12-29

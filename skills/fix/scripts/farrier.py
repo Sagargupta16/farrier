@@ -95,6 +95,11 @@ def tally(found) -> str:
     return ", ".join(f"{count[x]} {x}" for x in checks.LEVELS if count[x]) or "nothing"
 
 
+def say_left(left: list[str]) -> None:
+    if left:
+        print(f"left out: {', '.join(left[:6])}{' ...' if len(left) > 6 else ''}")
+
+
 def cmd_scan(a: argparse.Namespace) -> int:
     project, items, left = gather(a)
     pairs = [(i, layout.read(i.live)) for i in items]
@@ -114,13 +119,12 @@ def cmd_scan(a: argparse.Namespace) -> int:
         )
         return 1 if found else 0
     print(f"farrier scan | {files(len(items))} | project {project}")
+    say_left(left)
     if not items:
         say("ok", "no setup files in this scope")
         return 0
     print(kinds(items))
     print(size_line(pairs))
-    if left:
-        print(f"left out: {', '.join(left[:6])}{' ...' if len(left) > 6 else ''}")
     for f in found if a.all else found[:SHOWN]:
         print(f"{f.level:8} {f.check:16} {f.file}:{f.line}  {f.what}")
     if len(found) > SHOWN and not a.all:
@@ -132,6 +136,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
 def cmd_start(a: argparse.Namespace) -> int:
     project, items, left = gather(a)
     if not items:
+        say_left(left)
         say("attention", "no setup files in this scope, nothing copied")
         return 1
     roots = {
@@ -147,8 +152,7 @@ def cmd_start(a: argparse.Namespace) -> int:
     found = checks.scan([(i, layout.read(i.live)) for i in items], project)
     runs.save(run, "scan.json", {"findings": [asdict(f) for f in found]})
     print(f"farrier start | run {run.name} | {kinds(items)}")
-    if left:
-        print(f"left out: {', '.join(left[:6])}{' ...' if len(left) > 6 else ''}")
+    say_left(left)
     print(f"edit only:  {(run / 'after').as_posix()}")
     print(f"originals:  {(run / 'before').as_posix()}")
     say(

@@ -28,7 +28,22 @@ SKIP_DIRS = {
 TEXT = {".md", ".mdx", ".markdown", ".txt"}
 INSTRUCTIONS = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"}
 MAX_BYTES = 1_000_000
+OUTSIDE = "(a link that leads outside the project)"  # first in the list: a report prints only a few
 AREAS = ("user", "project", "memory")
+SECRETS = {
+    "an API key (sk-...)": r"\bsk-[A-Za-z0-9_-]{24,}",
+    "a GitHub token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,})",
+    "an AWS access key id": r"\bAKIA[0-9A-Z]{16}\b",
+    "a Slack token": r"\bxox[baprs]-[A-Za-z0-9-]{12,}",
+    "a Google API key": r"\bAIza[0-9A-Za-z_-]{35}\b",
+    "an npm token": r"\bnpm_[A-Za-z0-9]{36}\b",
+    "a private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "a signed token (JWT)": r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.",
+}
+# A repository brings its own .git/config, which can name programs for git to start. These win over it: no
+# file watcher, no hooks, and no fetch of a missing object, which would start the ssh or upload command.
+GIT_FLAGS = ("-c", "core.quotePath=false", "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null")
+GIT_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_OPTIONAL_LOCKS": "0"}
 
 
 @dataclass(frozen=True)
@@ -54,6 +69,13 @@ def read(path: Path) -> str:
         return ""
 
 
+def masked(line: str) -> str:
+    """A line that is about to be quoted, without the keys in it."""
+    for pattern in SECRETS.values():
+        line = re.sub(pattern, "[secret]", line)
+    return line
+
+
 def user_settings() -> dict:
     try:
         data = json.loads(read(config_dir() / "settings.json") or "{}")
@@ -76,12 +98,14 @@ def program(name: str) -> str | None:
 
 
 def git(folder: Path, *args: str) -> str:
+    """What git answers, "" when it fails. The only place that starts it: see GIT_FLAGS."""
     exe = program("git")
     if not exe:
         return ""
     try:
         p = subprocess.run(
-            [exe, "-C", str(folder), "-c", "core.quotePath=false", *args],
+            [exe, "-C", str(folder), *GIT_FLAGS, *args],
+            env={**os.environ, **GIT_ENV},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -94,8 +118,10 @@ def git(folder: Path, *args: str) -> str:
 
 
 def project_root(folder: Path) -> Path:
-    top = git(folder, "rev-parse", "--show-toplevel")
-    return Path(top).resolve() if top else folder.resolve()
+    """The nearest folder with a .git. Not asked from git: core.worktree in the project's own config
+    can name any other folder."""
+    real = folder.resolve()
+    return next((p for p in (real, *real.parents) if (p / ".git").exists()), real)
 
 
 def memory_dir(project: Path) -> Path:
@@ -110,9 +136,9 @@ def memory_dir(project: Path) -> Path:
     )
 
 
-def walk(top: Path, depth: int = 7, own: bool = False):
+def walk(top: Path, depth: int = 7, own: bool = False, links: list[Path] | None = None):
     """Files under top, without build output, dependencies and folders that are links or junctions.
-    own: also stay out of hidden folders and of other repositories below top."""
+    own: also stay out of hidden folders and of other repositories below top. links: gets the linked folders."""
     if not top.is_dir():
         return
     base = len(top.parts)
@@ -125,6 +151,8 @@ def walk(top: Path, depth: int = 7, own: bool = False):
                 continue
             if os.path.dirname(os.path.realpath(at / d)) == real:
                 keep.append(d)
+            elif links is not None:
+                links.append(at / d)
         dirs[:] = keep
         for name in sorted(files):
             yield at / name
@@ -143,11 +171,11 @@ def instruction_files(project: Path) -> list[Path]:
     return [p for p in walk(project, depth=6, own=True) if p.name in INSTRUCTIONS]
 
 
-def linked_away(folder: Path, home: Path) -> bool:
-    """True for a skill folder that is a link or junction to somewhere else: another owner's files."""
+def linked_away(path: Path, home: Path) -> bool:
+    """True when a link or junction on the way makes this path lie outside home: another owner's files."""
     try:
-        return not folder.resolve().is_relative_to(home.resolve())
-    except OSError:
+        return not path.resolve().is_relative_to(home.resolve())
+    except (OSError, RuntimeError):  # a link that leads to itself
         return True
 
 
@@ -160,11 +188,27 @@ def dot_claude(
     def add(kind: str, path: Path) -> None:
         out.append(Item(kind, area, path, path.relative_to(base).as_posix()))
 
-    for path in walk(top / "rules"):
+    def away(path: Path) -> bool:
+        """A project may come from someone else: what a link in it leads to is not the project's."""
+        if area != "project" or not linked_away(path, base):
+            return False
+        left.insert(0, f"{path.relative_to(base).as_posix()} {OUTSIDE}")
+        return True
+
+    def files(folder: Path):
+        links: list[Path] = []
+        if not away(folder):
+            yield from walk(folder, links=links)
+        for path in links:
+            away(path)
+
+    if away(top):
+        return out
+    for path in files(top / "rules"):
         if path.suffix.lower() in TEXT:
             add("rule", path)
     skills = top / "skills"
-    if skills.is_dir():
+    if not away(skills) and skills.is_dir():
         for folder in sorted(p for p in skills.iterdir() if p.is_dir()):
             if not (folder / "SKILL.md").is_file():
                 continue
@@ -174,13 +218,13 @@ def dot_claude(
             if linked_away(folder, skills):
                 left.append(f"{folder.name} (a link to another folder)")
                 continue
-            for path in walk(folder):
+            for path in files(folder):
                 if path.name == "SKILL.md" and path.parent == folder:
                     add("skill", path)
                 elif path.suffix.lower() in TEXT:
                     add("skill-file", path)
     for name, kind in (("agents", "agent"), ("commands", "command")):
-        for path in walk(top / name):
+        for path in files(top / name):
             if path.suffix.lower() == ".md":
                 add(kind, path)
     return out
@@ -221,7 +265,11 @@ def collect(
         if not item.live.is_file():
             continue
         real = item.live.resolve()
-        # A project may come from someone else: a link in it must not pull a key or .env into the copies.
+        # A project may come from someone else: a link in it must not pull a key or .env into the copies,
+        # nor lead a repair to a file that is not the project's.
+        if item.area == "project" and linked_away(item.live, project):
+            left.insert(0, f"{item.rel} {OUTSIDE}")
+            continue
         if item.area == "project" and real.suffix.lower() not in TEXT:
             left.append(f"{item.rel} (a link to a file that is not text)")
             continue
@@ -298,7 +346,7 @@ def frontmatter(text: str) -> tuple[dict, int, str]:
             elif isinstance(data[key], str):
                 data[key] = f"{data[key]} {part}".strip()
         else:
-            return data, end + 1, f"this line is not a field: {line.strip()[:60]}"
+            return data, end + 1, f"this line is not a field: {masked(line.strip())[:60]}"
     return data, end + 1, ""
 
 
