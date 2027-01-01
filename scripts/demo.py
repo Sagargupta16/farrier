@@ -117,6 +117,7 @@ def walk() -> int:
     empty = [p for p in (BOX / "project").rglob("*") if p.is_dir() and ".git" not in p.parts and not any(p.iterdir())]
     step("and leaves no empty folder", not empty, str(empty))
     hard_cases(step)
+    strangers_project(step)
     test_code(step)
     print(f"verdict: {'attention' if failed else 'ok'} | {len(failed)} steps failed")
     return 1 if failed else 0
@@ -239,6 +240,132 @@ def hard_cases(step) -> None:
     step("a removed file comes back with its rights", gone and stat.S_IMODE(note.stat().st_mode) == 0o600)
     step("a folder of yours keeps its rights", stat.S_IMODE((BOX / "shared").stat().st_mode) == 0o755)
     ENV["FARRIER_HOME"] = str(BOX / "farrier")
+
+
+def link(at: Path, to: Path) -> None:
+    """A linked folder. On Windows a junction, which every account may make."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(to), str(at))
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+def unlink(at: Path) -> None:
+    os.rmdir(at) if os.name == "nt" else at.unlink()
+
+
+def strangers_project(step) -> None:
+    """A project from someone else: programs in its git config, links that lead out of it."""
+    project, rules, out_there = BOX / "project", BOX / "project/.claude/rules", BOX / "elsewhere"
+
+    def git(*args: str) -> str:
+        p = subprocess.run(["git", "-C", str(project), *args], capture_output=True, text=True, check=False)
+        return p.stdout.strip()
+
+    fresh()
+    started = BOX / "started"
+    command = f"touch '{started.as_posix()}' #"
+    (project / ".gitignore").write_bytes(b"*.log\n")
+    git("add", ".gitignore", "CLAUDE.md")
+    blob = git("rev-parse", ":.gitignore")
+    git("update-index", "--skip-worktree", ".gitignore")
+    traps = {
+        "a file watcher": {"core.fsmonitor": command},
+        "a fetch of a missing object": {
+            "core.repositoryformatversion": "1",
+            "extensions.partialClone": "far",
+            "remote.far.promisor": "true",
+            "remote.far.url": "ssh://host.invalid/x",
+            "core.sshCommand": command,
+        },
+    }
+    for name, settings in traps.items():
+        for key, value in settings.items():
+            git("config", key, value)
+        if "core.sshCommand" in settings:
+            git("config", "--unset", "core.fsmonitor")
+            (project / ".gitignore").unlink()
+            lost = project / ".git/objects" / blob[:2] / blob[2:]
+            lost.chmod(0o644)
+            lost.unlink()
+        git("ls-files", "--others", "--exclude-standard")
+        works = started.exists()
+        started.unlink(missing_ok=True)
+        _, out = farrier("scan", quiet=True)
+        step(f"{name} in the project's git config is not started", works and not started.exists(), f"plain git starts it: {works}\n{out}")
+
+    fresh()
+    out_there.mkdir()
+    theirs = out_there / "CLAUDE.md"
+    theirs.write_bytes(b"- Not of this project.\n")
+    git("config", "core.worktree", out_there.as_posix())
+    _, out = farrier("scan", quiet=True)
+    step("git config cannot move the project to another folder", f"project {project}\n" in out, out)
+
+    for name in (".claude/rules", ".claude"):
+        fresh()
+        out_there.mkdir()
+        theirs = out_there / ("testing.md" if name == ".claude/rules" else "rules/testing.md")
+        theirs.parent.mkdir(exist_ok=True)
+        theirs.write_bytes(b"- Not of this project.\n")
+        shutil.rmtree(project / name)
+        link(project / name, out_there)
+        _, out = farrier("scan", quiet=True)
+        after = copies()
+        copied = (after / "project/claude~dir/rules").exists()
+        new = after / "project/claude~dir/rules/new.md"
+        new.parent.mkdir(parents=True, exist_ok=True)
+        new.write_bytes(b"- New.\n")
+        code, applied = farrier("apply", "--yes", quiet=True)
+        unlink(project / name)
+        kept = [p for p in out_there.rglob("*") if p.is_file()] == [theirs] and theirs.read_bytes() == b"- Not of this project.\n"
+        named = f"left out: {name} (a link that leads outside the project)" in out
+        step(f"a linked {name} is left out and named, and nothing is written through it", named and not copied and code == 1 and kept, out + applied)
+
+    fresh()
+    out_there.mkdir()
+    after = copies()
+    (after / "project/claude~dir/rules/testing.md").unlink()
+    farrier("apply", "--yes", quiet=True)
+    shutil.move(str(rules), str(BOX / "rules-before"))
+    link(rules, out_there)
+    code, out = farrier("undo", quiet=True)
+    unlink(rules)
+    step("undo does not write through a link that came later", code == 1 and "left alone" in out and not any(out_there.iterdir()), out)
+    shutil.move(str(BOX / "rules-before"), str(rules))
+    code, out = farrier("undo", quiet=True)
+    step("and puts the file back once the link is gone", code == 0 and (rules / "testing.md").is_file(), out)
+
+    fresh()
+    out_there.mkdir()
+    theirs = out_there / "notes.md"
+    theirs.write_bytes(b"- Not of this project.\n")
+    (project / "CLAUDE.md").unlink()
+    try:
+        (project / "CLAUDE.md").symlink_to(Path("..", "elsewhere", "notes.md"))
+    except OSError:
+        print("skip a CLAUDE.md that is a link out of the project (this account may not make links)")
+    else:
+        _, out = farrier("scan", quiet=True)
+        named = "left out: CLAUDE.md (a link that leads outside the project)" in out
+        step("a CLAUDE.md that is a link out of the project is left out and named", named and not (copies() / "project/CLAUDE.md").exists(), out)
+
+    fresh()
+    (BOX / "home").rename(BOX / "dotfiles")
+    out_there.mkdir()
+    mine = out_there / "style.md"
+    mine.write_bytes(b"- Short sentences.\n")
+    link(BOX / "home", BOX / "dotfiles")
+    link(BOX / "dotfiles/rules", out_there)
+    edit(copies() / "user/rules/style.md", "Short", "Short, plain")
+    farrier("apply", "--yes", quiet=True)
+    written = mine.read_bytes()
+    code, out = farrier("undo", quiet=True)
+    unlink(BOX / "dotfiles/rules")
+    unlink(BOX / "home")
+    step("your own setup still works through links you made", b"plain" in written and code == 0 and mine.read_bytes() == b"- Short sentences.\n", out)
 
 
 def test_code(step) -> None:

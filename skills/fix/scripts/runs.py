@@ -19,7 +19,7 @@ import re
 import shutil
 from pathlib import Path
 
-from layout import TEXT, Item, frontmatter, raw_fields, read
+from layout import TEXT, Item, frontmatter, linked_away, masked, raw_fields, read
 from scan import links
 
 # Fields that decide what a skill, command or agent may do: a repair never changes them by itself.
@@ -211,13 +211,13 @@ def lost_limits(run: Path) -> list[tuple[str, int, str]]:
             if line in kept or not mine or not LIMIT.search(line):
                 continue
             if not any(len(mine & other) / len(mine) >= 0.6 for other in pool):
-                out.append((c["name"], n, line.strip()))
+                out.append((c["name"], n, masked(line.strip())))
     return out
 
 
 def faults(run: Path) -> list[tuple[str, str]]:
     """What must not happen in a repair. Each row blocks `apply` until it is put right."""
-    found = changes(run)
+    found, root = changes(run), load(run)["roots"]["project"]
     removed = {Path(x["at"]).resolve() for x in found if x["how"] == "removed"}
     added = {Path(x["at"]).resolve() for x in found if x["how"] == "new" and x["at"]}
     out = []
@@ -226,6 +226,9 @@ def faults(run: Path) -> list[tuple[str, str]]:
             out.append((c["name"], "is outside the user, project and memory folders of this run"))
             continue
         live = Path(c["live"])
+        if c["area"] == "project" and linked_away(live, Path(root)):
+            out.append((c["name"], "a link leads outside the project"))
+            continue
         if c["how"] == "new":
             if live.suffix.lower() not in TEXT or not MAY_ADD[c["area"]].match(c["rel"]):
                 out.append((c["name"], "a repair may not add this file: settings, hooks and scripts are the owner's"))
@@ -247,7 +250,7 @@ def faults(run: Path) -> list[tuple[str, str]]:
 
 def place(at: Path, target: str) -> Path | None:
     """The file a relative link in `at` leads to, or None for a web address and the like."""
-    if re.match(r"^(?:[a-z][\w+.-]*:|//)", target, re.I):
+    if re.match(r"^(?:[a-z][\w+.-]*:|[\\/]{2})", target, re.I):
         return None
     try:
         return (at.parent / target).resolve()
@@ -308,6 +311,7 @@ def write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.farrier-tmp")
     try:
+        temp.unlink(missing_ok=True)  # a link left under this name would be written through
         temp.write_bytes(data)
         if path.exists():
             shutil.copymode(path, temp)
@@ -321,12 +325,17 @@ def write(path: Path, data: bytes) -> None:
 
 def move(path: Path, to: Path) -> None:
     to.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(path), str(to))
+    free, n = to, 1
+    while free.exists():  # a copy kept earlier stays
+        n += 1
+        free = to.with_name(f"{to.name}.{n}")
+    shutil.move(str(path), str(free))
 
 
 def apply(run: Path) -> tuple[list[dict], str]:
     """(what is live, error). Each step is on record before it happens, so undo also works after a crash."""
     done: list[dict] = []
+    root = load(run)["roots"]["project"]
     for c in changes(run):
         live = Path(c["live"])
         done.append(
@@ -334,6 +343,7 @@ def apply(run: Path) -> tuple[list[dict], str]:
                 "name": c["name"],
                 "live": c["live"],
                 "how": c["how"],
+                "root": root if c["area"] == "project" else "",
                 "was": c["sha256"],
                 "sha256": digest(c["new"]) if c["how"] != "removed" else "",
                 "folders": [str(p) for p in live.parents if not p.exists()],
@@ -376,6 +386,8 @@ def undo(run: Path, force: bool = False) -> tuple[list[str], list[tuple[str, str
 def restore(run: Path, f: dict, force: bool) -> str:
     """Put one file back. The reason when it stays as it is, else nothing."""
     live = Path(f["live"])
+    if f.get("root") and linked_away(live, Path(f["root"])):
+        return "a link that came after apply leads outside the project"
     now = digest(live.read_bytes()) if live.is_file() else ""
     if now == f["was"]:  # apply stopped before this one, or it is back already
         return ""
